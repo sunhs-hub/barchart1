@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>製作棒形圖</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --chart-main-dim: 360px; /* 調整為 3 的倍數方便對齊 */
+        }
+        /* 佈局容器 */
+        .chart-area {
+            position: relative;
+            background-color: #ffffff;
+            border-left: 4px solid #4a5568;
+            border-bottom: 4px solid #4a5568;
+            margin: 40px auto 10px;
+            transition: all 0.3s ease;
+        }
+        
+        /* 網格背景層 */
+        .grid-background {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .grid-line-bg {
+            position: absolute;
+            border-color: #f1f5f9;
+            border-style: solid;
+        }
+
+        .grid-line-major {
+            border-color: #e2e8f0;
+        }
+
+        /* 縱向佈局樣式 */
+        .layout-vertical .chart-area {
+            width: 100%;
+            height: var(--chart-main-dim);
+            display: flex;
+            align-items: flex-end;
+        }
+
+        .layout-vertical .bar-slot {
+            height: 100%;
+            flex: 1; /* 每一格佔 1/12 (若 4 項目) */
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            z-index: 20;
+            position: relative;
+        }
+
+        .layout-vertical .bar {
+            width: 100%; /* 填滿該格闊度 */
+            transition: height 0.3s ease-out;
+        }
+
+        /* 橫向佈局樣式 */
+        .layout-horizontal .chart-area {
+            width: 100%;
+            height: var(--chart-main-dim);
+            display: flex;
+            flex-direction: column; 
+        }
+
+        .layout-horizontal .bar-slot {
+            width: 100%;
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            z-index: 20;
+            position: relative;
+        }
+
+        .layout-horizontal .bar {
+            height: 100%; /* 填滿該格高度 */
+            transition: width 0.3s ease-out;
+        }
+
+        .bar {
+            background-color: #4f46e5; /* 統一顏色：Indigo-600 */
+            pointer-events: none;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.1);
+        }
+
+        .clickable-slot {
+            cursor: pointer;
+        }
+
+        .clickable-slot:hover {
+            background-color: rgba(79, 70, 229, 0.05);
+        }
+
+        .label-text {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #4a5568;
+            position: absolute;
+        }
+
+        /* 座標軸標題基礎樣式 */
+        .axis-title {
+            position: absolute;
+            font-weight: bold;
+            color: #2d3748;
+            font-size: 1.1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            z-index: 30;
+        }
+
+        /* 括號特殊處理 */
+        .bracket {
+            display: inline-block;
+            line-height: 0.4;
+            font-size: 1.4rem;
+            margin: 4px 0;
+            font-family: serif;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+        }
+        th, td {
+            border: 2px solid #e2e8f0;
+            padding: 8px;
+            text-align: center;
+            font-size: 0.95rem;
+        }
+        th {
+            background-color: #edf2f7;
+            color: #4a5568;
+        }
+        
+        .proper-noun {
+            text-decoration: underline;
+            text-underline-offset: 6px;
+            text-decoration-thickness: 2px;
+            padding: 0 4px;
+        }
+        .difficulty-badge {
+            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 99px;
+            font-weight: bold;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
+        .chart-main-title {
+            text-align: center;
+            font-weight: 900;
+            font-size: 1.5rem;
+            color: #1e1b4b;
+            margin-bottom: 2rem;
+            display: inline-block;
+            border-bottom: 2px solid #1e1b4b;
+            padding-bottom: 4px;
+        }
+    </style>
+</head>
+<body class="bg-indigo-50 min-h-screen flex items-center justify-center p-4">
+
+    <div class="max-w-4xl w-full bg-white rounded-3xl shadow-2xl p-6 border-4 border-white">
+        <!-- 標題與進度 -->
+        <div class="flex justify-between items-center mb-4">
+            <div>
+                <h1 class="text-2xl font-black text-indigo-900 mb-1">
+                    📊 製作棒形圖
+                    <span id="diff-badge" class="difficulty-badge"></span>
+                </h1>
+                <div id="topic-desc" class="text-gray-500 font-medium">載入中...</div>
+            </div>
+            <div class="text-right">
+                <span class="text-sm font-bold text-white bg-indigo-500 px-4 py-2 rounded-full shadow-inner" id="progress">第 1 / 10 題</span>
+            </div>
+        </div>
+
+        <!-- 數據表格區域 -->
+        <div class="mb-6 overflow-hidden rounded-xl border-2 border-indigo-100 shadow-sm">
+            <table id="data-table">
+                <thead><tr id="table-header"></tr></thead>
+                <tbody><tr id="table-body"></tr></tbody>
+            </table>
+            <div class="bg-indigo-50 p-3 text-center">
+                <p class="text-lg text-indigo-900 font-bold leading-relaxed" id="question-text"></p>
+            </div>
+        </div>
+
+        <!-- 圖表區域容器 -->
+        <div id="main-container" class="layout-vertical px-48 pt-8 pb-24 text-center relative overflow-visible">
+            <div id="chart-title" class="chart-main-title"></div>
+            
+            <div class="chart-area" id="chart-area">
+                <div id="grid-bg" class="grid-background"></div>
+            </div>
+        </div>
+
+        <!-- 操作按鈕 -->
+        <div class="flex flex-col items-center gap-4 mt-8">
+            <div class="flex gap-4 w-full sm:w-auto">
+                <button onclick="checkAnswer()" class="flex-1 sm:flex-none bg-green-500 hover:bg-green-600 text-white font-black py-4 px-10 rounded-2xl transition-all shadow-lg active:transform active:scale-95">
+                    檢查答案
+                </button>
+                <button onclick="resetCurrent()" class="flex-1 sm:flex-none bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-4 px-8 rounded-2xl transition-all">
+                    清空重畫
+                </button>
+            </div>
+            <p id="hint-text" class="text-sm text-gray-400 font-medium"></p>
+        </div>
+
+        <div id="message-box" class="hidden mt-6 p-5 rounded-2xl text-center font-black text-2xl animate-bounce"></div>
+    </div>
+
+    <!-- 成功過關彈窗 -->
+    <div id="win-modal" class="fixed inset-0 bg-indigo-900/80 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-3xl p-10 max-sm w-full text-center shadow-2xl border-8 border-yellow-400">
+            <div class="text-8xl mb-6">👑</div>
+            <h2 class="text-3xl font-black text-indigo-900 mb-4">統計大師誕生！</h2>
+            <button onclick="location.reload()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-black py-4 rounded-2xl text-xl shadow-lg transition-transform active:scale-95">
+                再次挑戰
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const names = ["小明", "志華", "美儀", "家樂", "子軒", "詠琪", "嘉誠", "曉彤", "建輝", "淑芬"];
+        const baseTopics = [
+            { mainTopic: "美勞小組的文具數量", items: ["剪刀", "膠水", "顏色筆", "直尺"], unit: "個" },
+            { mainTopic: "回收物品的數量", items: ["廢紙", "鋁罐", "膠樽", "玻璃"], unit: "個" },
+            { mainTopic: "最喜愛吃的零食", items: ["餅乾", "糖果", "薯片", "水果", "麵包"], unit: "個" },
+            { mainTopic: "農場蔬菜的數量", items: ["番茄", "生菜", "胡蘿蔔", "青瓜"], unit: "個" },
+            { mainTopic: "森林動物的數量", items: ["松鼠", "小鳥", "兔子", "猴子", "蝴蝶"], unit: "隻" }
+        ];
+
+        let currentStage = 0;
+        let playerValues = [];
+        let currentMax = 10;
+        let currentInterval = 1;
+        let currentTargetValues = [];
+        let isVertical = true; 
+
+        function getRandomInt(min, max) {
+            return Math.floor(Math.random() * (max - min + 1)) + min;
+        }
+
+        function initStage() {
+            const base = baseTopics[currentStage % baseTopics.length];
+            const name = names[currentStage % names.length];
+            const unit = base.unit || "個";
+            
+            isVertical = Math.random() > 0.5;
+            
+            document.getElementById('main-container').className = isVertical 
+                ? 'layout-vertical px-48 pt-8 pb-24 text-center relative overflow-visible' 
+                : 'layout-horizontal px-48 pt-8 pb-24 text-center relative overflow-visible';
+
+            if (currentStage % 2 === 0) {
+                currentMax = 10;
+                currentInterval = 1;
+            } else {
+                currentMax = 50;
+                currentInterval = 5;
+            }
+            
+            const badge = document.getElementById('diff-badge');
+            badge.innerText = `${currentMax === 10 ? '基礎' : '進階'}模式 (${currentMax}) - ${isVertical ? '縱向' : '橫向'}`;
+            badge.className = `difficulty-badge ${currentMax === 10 ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}`;
+
+            currentTargetValues = base.items.map(() => {
+                const steps = currentMax / currentInterval;
+                return getRandomInt(1, steps) * currentInterval;
+            });
+
+            playerValues = Array(base.items.length).fill(0);
+            
+            document.getElementById('topic-desc').innerHTML = `<span class="proper-noun">${name}</span>統計了${base.mainTopic}。`;
+            document.getElementById('progress').innerText = `第 ${currentStage + 1} / 10 題`;
+            document.getElementById('question-text').innerText = `請繪製棒形圖。每點擊一下增加 ${currentInterval} ${unit}。`;
+            document.getElementById('hint-text').innerText = `（提示：最大值 ${currentMax}，每格代表 ${currentInterval}，數棒位於項目中間格）`;
+            document.getElementById('chart-title').innerText = base.mainTopic;
+            
+            const header = document.getElementById('table-header');
+            const body = document.getElementById('table-body');
+            header.innerHTML = '<th>項目</th>';
+            body.innerHTML = `<td class="font-bold bg-gray-50">數量 (${unit})</td>`;
+            base.items.forEach((item, index) => {
+                header.innerHTML += `<th>${item}</th>`;
+                body.innerHTML += `<td class="font-black text-lg">${currentTargetValues[index]}</td>`;
+            });
+
+            renderChart();
+            document.getElementById('message-box').classList.add('hidden');
+        }
+
+        function renderChart() {
+            const chartArea = document.getElementById('chart-area');
+            const gridBg = document.getElementById('grid-bg');
+            const base = baseTopics[currentStage % baseTopics.length];
+            const itemCount = base.items.length;
+            const totalGridSlots = itemCount * 3; // 1項目佔3格
+            const unit = base.unit || "個";
+            
+            const oldElements = chartArea.querySelectorAll('.bar-slot, .axis-title');
+            oldElements.forEach(s => s.remove());
+            gridBg.innerHTML = '';
+
+            // 1. 生成座標軸標題
+            const axisY = document.createElement('div');
+            axisY.className = 'axis-title';
+            if (isVertical) {
+                axisY.innerHTML = `<span>數</span><span>量</span><span class="bracket">⏜</span><span>${unit}</span><span class="bracket">⏝</span>`;
+                axisY.style.left = '-140px'; 
+                axisY.style.top = '50%';
+                axisY.style.transform = 'translateY(-50%)';
+            } else {
+                axisY.innerText = '項目';
+                axisY.style.left = '-140px'; 
+                axisY.style.top = '50%';
+                axisY.style.transform = 'translateY(-50%)';
+            }
+            chartArea.appendChild(axisY);
+
+            const axisX = document.createElement('div');
+            axisX.className = 'axis-title';
+            if (isVertical) {
+                axisX.innerText = '項目';
+                axisX.style.bottom = '-85px';
+            } else {
+                axisX.innerText = `數量 (${unit})`;
+                axisX.style.bottom = '-80px';
+            }
+            axisX.style.left = '50%';
+            axisX.style.transform = 'translateX(-50%)';
+            chartArea.appendChild(axisX);
+
+            // 2. 生成數值軸刻度
+            for (let i = 0; i <= currentMax; i += currentInterval) {
+                const line = document.createElement('div');
+                line.className = 'grid-line-bg grid-line-major';
+                const label = document.createElement('span');
+                label.className = 'label-text';
+                label.innerText = i;
+                const pos = (i / currentMax) * 100;
+
+                if (isVertical) {
+                    line.style.width = '100%';
+                    line.style.borderTopWidth = '1px';
+                    line.style.bottom = `${pos}%`;
+                    label.style.left = '-65px'; 
+                    label.style.transform = 'translateY(-50%)';
+                    label.style.textAlign = 'right';
+                    label.style.width = '50px';
+                } else {
+                    line.style.height = '100%';
+                    line.style.borderLeftWidth = '1px';
+                    line.style.left = `${pos}%`;
+                    label.style.bottom = '-30px';
+                    label.style.transform = 'translateX(-50%)';
+                }
+                line.appendChild(label);
+                gridBg.appendChild(line);
+            }
+
+            // 3. 生成項目軸網格線
+            for (let j = 0; j <= totalGridSlots; j++) {
+                const line = document.createElement('div');
+                line.className = 'grid-line-bg';
+                line.style.opacity = (j % 3 === 0) ? '0.8' : '0.3'; 
+                line.style.borderColor = (j % 3 === 0) ? '#64748b' : '#cbd5e1';
+                const pos = (j / totalGridSlots) * 100;
+
+                if (isVertical) {
+                    line.style.height = '100%';
+                    line.style.borderLeftWidth = '1px';
+                    line.style.left = `${pos}%`;
+                } else {
+                    line.style.width = '100%';
+                    line.style.borderTopWidth = '1px';
+                    line.style.top = `${pos}%`;
+                }
+                gridBg.appendChild(line);
+            }
+
+            // 4. 生成網格單元格
+            for (let slotIdx = 0; slotIdx < totalGridSlots; slotIdx++) {
+                const itemIndex = Math.floor(slotIdx / 3);
+                const posInItem = slotIdx % 3; 
+                const isBarPos = (posInItem === 1); 
+
+                const slot = document.createElement('div');
+                slot.className = 'bar-slot' + (isBarPos ? ' clickable-slot' : '');
+                
+                if (isBarPos) {
+                    slot.onclick = () => incrementBar(itemIndex);
+                    
+                    const bar = document.createElement('div');
+                    bar.className = 'bar';
+                    bar.id = `bar-${itemIndex}`;
+                    
+                    const itemLabel = document.createElement('div');
+                    itemLabel.className = 'label-text font-black text-indigo-900 whitespace-nowrap';
+                    itemLabel.innerText = base.items[itemIndex];
+
+                    const percent = (playerValues[itemIndex] / currentMax) * 100;
+
+                    if (isVertical) {
+                        itemLabel.style.bottom = '-40px';
+                        itemLabel.style.width = '100%';
+                        itemLabel.style.textAlign = 'center';
+                        bar.style.height = `${percent}%`;
+                    } else {
+                        itemLabel.style.left = '-100px';
+                        itemLabel.style.width = '90px';
+                        itemLabel.style.textAlign = 'right';
+                        itemLabel.style.top = '50%';
+                        itemLabel.style.transform = 'translateY(-50%)';
+                        bar.style.width = `${percent}%`;
+                    }
+                    slot.appendChild(bar);
+                    slot.appendChild(itemLabel);
+                }
+                chartArea.appendChild(slot);
+            }
+        }
+
+        function incrementBar(index) {
+            playerValues[index] = (playerValues[index] + currentInterval) > currentMax ? 0 : playerValues[index] + currentInterval;
+            const bar = document.getElementById(`bar-${index}`);
+            const percent = (playerValues[index] / currentMax) * 100;
+            
+            if (isVertical) {
+                bar.style.height = `${percent}%`;
+            } else {
+                bar.style.width = `${percent}%`;
+            }
+        }
+
+        function resetCurrent() {
+            playerValues = playerValues.map(() => 0);
+            playerValues.forEach((_, i) => {
+                const bar = document.getElementById(`bar-${i}`);
+                if (bar) {
+                    if (isVertical) bar.style.height = '0%';
+                    else bar.style.width = '0%';
+                }
+            });
+            document.getElementById('message-box').classList.add('hidden');
+        }
+
+        function checkAnswer() {
+            const isCorrect = playerValues.every((val, index) => val === currentTargetValues[index]);
+            const msgBox = document.getElementById('message-box');
+            msgBox.classList.remove('hidden', 'bg-green-100', 'text-green-700', 'bg-red-100', 'text-red-700');
+
+            if (isCorrect) {
+                msgBox.innerText = "⭐ 回答完全正確！ ⭐";
+                msgBox.classList.add('bg-green-100', 'text-green-700');
+                setTimeout(() => {
+                    if (currentStage < 9) {
+                        currentStage++;
+                        initStage();
+                    } else {
+                        document.getElementById('win-modal').classList.remove('hidden');
+                    }
+                }, 1500);
+            } else {
+                msgBox.innerText = `🔎 數棒長度不對喔，請留意刻度！ (每格代表 ${currentInterval})`;
+                msgBox.classList.add('bg-red-100', 'text-red-700');
+            }
+        }
+
+        window.onload = initStage;
+    </script>
+</body>
+</html>
